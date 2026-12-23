@@ -42,7 +42,10 @@ export class ClothSimulation {
   private normalsBuffer: GPUBuffer | null = null;
   private distanceConstraintsBuffer: GPUBuffer | null = null;
   private dihedralConstraintsBuffer: GPUBuffer | null = null;
-  private simParamsBuffer: GPUBuffer | null = null;
+  private predictParamsBuffer: GPUBuffer | null = null;
+  private distanceParamsBuffer: GPUBuffer | null = null;
+  private bendingParamsBuffer: GPUBuffer | null = null;
+  private normalParamsBuffer: GPUBuffer | null = null;
   private colliderParamsBuffer: GPUBuffer | null = null;
 
   // Compute Pipelines
@@ -107,7 +110,13 @@ export class ClothSimulation {
       size: vec4ByteSize,
       usage: GPUBufferUsage.STORAGE | GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC,
     });
-    device.queue.writeBuffer(this.positionsBuffer, 0, this.topology.positions);
+    device.queue.writeBuffer(
+      this.positionsBuffer,
+      0,
+      this.topology.positions.buffer as ArrayBuffer,
+      this.topology.positions.byteOffset,
+      this.topology.positions.byteLength
+    );
 
     // 2. Previous Positions Buffer
     this.prevPositionsBuffer = device.createBuffer({
@@ -115,7 +124,13 @@ export class ClothSimulation {
       size: vec4ByteSize,
       usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
     });
-    device.queue.writeBuffer(this.prevPositionsBuffer, 0, this.topology.positions);
+    device.queue.writeBuffer(
+      this.prevPositionsBuffer,
+      0,
+      this.topology.positions.buffer as ArrayBuffer,
+      this.topology.positions.byteOffset,
+      this.topology.positions.byteLength
+    );
 
     // 3. Velocities Buffer
     this.velocitiesBuffer = device.createBuffer({
@@ -130,7 +145,13 @@ export class ClothSimulation {
       size: vec4ByteSize,
       usage: GPUBufferUsage.STORAGE | GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC,
     });
-    device.queue.writeBuffer(this.normalsBuffer, 0, this.topology.normals);
+    device.queue.writeBuffer(
+      this.normalsBuffer,
+      0,
+      this.topology.normals.buffer as ArrayBuffer,
+      this.topology.normals.byteOffset,
+      this.topology.normals.byteLength
+    );
 
     // 5. Constraints Buffers
     this.distanceConstraintsBuffer = device.createBuffer({
@@ -138,27 +159,60 @@ export class ClothSimulation {
       size: Math.max(this.topology.distanceConstraints.byteLength, 16),
       usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
     });
-    device.queue.writeBuffer(this.distanceConstraintsBuffer, 0, this.topology.distanceConstraints);
+    device.queue.writeBuffer(
+      this.distanceConstraintsBuffer,
+      0,
+      this.topology.distanceConstraints.buffer as ArrayBuffer,
+      this.topology.distanceConstraints.byteOffset,
+      this.topology.distanceConstraints.byteLength
+    );
 
     this.dihedralConstraintsBuffer = device.createBuffer({
       label: 'Cloth Dihedral Constraints',
       size: Math.max(this.topology.dihedralConstraints.byteLength, 32),
       usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
     });
-    device.queue.writeBuffer(this.dihedralConstraintsBuffer, 0, this.topology.dihedralConstraints);
+    device.queue.writeBuffer(
+      this.dihedralConstraintsBuffer,
+      0,
+      this.topology.dihedralConstraints.buffer as ArrayBuffer,
+      this.topology.dihedralConstraints.byteOffset,
+      this.topology.dihedralConstraints.byteLength
+    );
 
-    // 6. Uniform Buffers
-    // SimParams: 48 bytes aligned to 16
-    this.simParamsBuffer = device.createBuffer({
-      label: 'Sim Params Uniform',
+    // 6. Uniform Buffers (matching each shader's exact WGSL struct layout)
+    // SimulationParams in xpbdPredictShader: 48 bytes
+    this.predictParamsBuffer = device.createBuffer({
+      label: 'Predict Params Uniform',
+      size: 48,
+      usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+    });
+
+    // ConstraintParams in xpbdDistanceShader: 16 bytes
+    this.distanceParamsBuffer = device.createBuffer({
+      label: 'Distance Params Uniform',
+      size: 16,
+      usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+    });
+
+    // BendingParams in xpbdBendingShader: 16 bytes
+    this.bendingParamsBuffer = device.createBuffer({
+      label: 'Bending Params Uniform',
+      size: 16,
+      usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+    });
+
+    // SimParams in normalUpdateWGSL: 64 bytes
+    this.normalParamsBuffer = device.createBuffer({
+      label: 'Normal Params Uniform',
       size: 64,
       usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
     });
 
-    // ColliderParams: 48 bytes
+    // ColliderParams in xpbdCollisionShader: 32 bytes
     this.colliderParamsBuffer = device.createBuffer({
       label: 'Collider Params Uniform',
-      size: 48,
+      size: 32,
       usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
     });
 
@@ -193,21 +247,21 @@ export class ClothSimulation {
       compute: { module: normalModule, entryPoint: 'main' },
     });
 
-    // Create Bind Groups
+    // Create Bind Groups (matching each shader's exact @binding slots)
     this.predictBindGroup = device.createBindGroup({
       layout: this.predictPipeline.getBindGroupLayout(0),
       entries: [
-        { binding: 0, resource: { buffer: this.simParamsBuffer } },
-        { binding: 1, resource: { buffer: this.positionsBuffer } },
-        { binding: 2, resource: { buffer: this.prevPositionsBuffer } },
-        { binding: 3, resource: { buffer: this.velocitiesBuffer } },
+        { binding: 0, resource: { buffer: this.predictParamsBuffer } },
+        { binding: 1, resource: { buffer: this.prevPositionsBuffer } },
+        { binding: 2, resource: { buffer: this.velocitiesBuffer } },
+        { binding: 3, resource: { buffer: this.positionsBuffer } },
       ],
     });
 
     this.distanceBindGroup = device.createBindGroup({
       layout: this.distancePipeline.getBindGroupLayout(0),
       entries: [
-        { binding: 0, resource: { buffer: this.simParamsBuffer } },
+        { binding: 0, resource: { buffer: this.distanceParamsBuffer } },
         { binding: 1, resource: { buffer: this.positionsBuffer } },
         { binding: 2, resource: { buffer: this.distanceConstraintsBuffer } },
       ],
@@ -216,7 +270,7 @@ export class ClothSimulation {
     this.bendingBindGroup = device.createBindGroup({
       layout: this.bendingPipeline.getBindGroupLayout(0),
       entries: [
-        { binding: 0, resource: { buffer: this.simParamsBuffer } },
+        { binding: 0, resource: { buffer: this.bendingParamsBuffer } },
         { binding: 1, resource: { buffer: this.positionsBuffer } },
         { binding: 2, resource: { buffer: this.dihedralConstraintsBuffer } },
       ],
@@ -228,13 +282,14 @@ export class ClothSimulation {
         { binding: 0, resource: { buffer: this.colliderParamsBuffer } },
         { binding: 1, resource: { buffer: this.positionsBuffer } },
         { binding: 2, resource: { buffer: this.prevPositionsBuffer } },
+        { binding: 3, resource: { buffer: this.velocitiesBuffer } },
       ],
     });
 
     this.normalBindGroup = device.createBindGroup({
       layout: this.normalPipeline.getBindGroupLayout(0),
       entries: [
-        { binding: 0, resource: { buffer: this.simParamsBuffer } },
+        { binding: 0, resource: { buffer: this.normalParamsBuffer } },
         { binding: 1, resource: { buffer: this.positionsBuffer } },
         { binding: 2, resource: { buffer: this.normalsBuffer } },
       ],
@@ -247,59 +302,95 @@ export class ClothSimulation {
    * Update uniform buffers on GPU
    */
   private updateUniforms(dt: number): void {
-    if (!this.device || !this.simParamsBuffer || !this.colliderParamsBuffer) return;
+    if (
+      !this.device ||
+      !this.predictParamsBuffer ||
+      !this.distanceParamsBuffer ||
+      !this.bendingParamsBuffer ||
+      !this.normalParamsBuffer ||
+      !this.colliderParamsBuffer
+    ) {
+      return;
+    }
 
     const subDt = dt / this.config.substeps;
     const invSubDt = 1.0 / subDt;
+    const dampingFactor = Math.max(0.0, 1.0 - this.config.damping);
 
-    // SimParams layout
-    const simData = new ArrayBuffer(64);
-    const simFloat = new Float32Array(simData);
-    const simUint = new Uint32Array(simData);
+    // 1. SimulationParams layout (xpbdPredictShader: 48 bytes)
+    const predictData = new ArrayBuffer(48);
+    const predictFloat = new Float32Array(predictData);
+    const predictUint = new Uint32Array(predictData);
+    predictFloat[0] = subDt;
+    predictFloat[1] = dampingFactor;
+    predictUint[2] = this.topology.numParticles;
+    predictUint[3] = 0;
+    predictFloat[4] = this.config.gravity[0];
+    predictFloat[5] = this.config.gravity[1];
+    predictFloat[6] = this.config.gravity[2];
+    predictFloat[7] = 0.0;
+    predictFloat[8] = this.config.wind[0];
+    predictFloat[9] = this.config.wind[1];
+    predictFloat[10] = this.config.wind[2];
+    predictFloat[11] = 0.5; // default windDrag coefficient
+    this.device.queue.writeBuffer(this.predictParamsBuffer, 0, predictData);
 
-    simFloat[0] = subDt;
-    simFloat[1] = invSubDt;
-    simUint[2] = this.config.substeps;
-    simUint[3] = this.topology.numParticles;
+    // 2. ConstraintParams layout (xpbdDistanceShader: 16 bytes)
+    const distData = new ArrayBuffer(16);
+    const distFloat = new Float32Array(distData);
+    const distUint = new Uint32Array(distData);
+    distUint[0] = this.topology.numDistanceConstraints;
+    distFloat[1] = subDt;
+    distFloat[2] = this.config.compliance;
+    distUint[3] = 0;
+    this.device.queue.writeBuffer(this.distanceParamsBuffer, 0, distData);
 
-    simUint[4] = this.topology.gridWidth;
-    simUint[5] = this.topology.gridHeight;
-    simFloat[6] = this.config.compliance;
-    simFloat[7] = this.config.damping;
+    // 3. BendingParams layout (xpbdBendingShader: 16 bytes)
+    const bendData = new ArrayBuffer(16);
+    const bendFloat = new Float32Array(bendData);
+    const bendUint = new Uint32Array(bendData);
+    bendUint[0] = this.topology.numDihedralConstraints;
+    bendFloat[1] = subDt;
+    bendFloat[2] = this.config.compliance;
+    bendUint[3] = 0;
+    this.device.queue.writeBuffer(this.bendingParamsBuffer, 0, bendData);
 
-    simFloat[8] = this.config.wind[0];
-    simFloat[9] = this.config.wind[1];
-    simFloat[10] = this.config.wind[2];
-    simFloat[11] = 0.0;
+    // 4. SimParams layout (normalUpdateWGSL: 64 bytes)
+    const normData = new ArrayBuffer(64);
+    const normFloat = new Float32Array(normData);
+    const normUint = new Uint32Array(normData);
+    normFloat[0] = subDt;
+    normFloat[1] = invSubDt;
+    normUint[2] = this.config.substeps;
+    normUint[3] = this.topology.numParticles;
+    normUint[4] = this.topology.gridWidth;
+    normUint[5] = this.topology.gridHeight;
+    normFloat[6] = this.config.compliance;
+    normFloat[7] = this.config.damping;
+    normFloat[8] = this.config.wind[0];
+    normFloat[9] = this.config.wind[1];
+    normFloat[10] = this.config.wind[2];
+    normFloat[11] = 0.0;
+    normFloat[12] = this.config.gravity[0];
+    normFloat[13] = this.config.gravity[1];
+    normFloat[14] = this.config.gravity[2];
+    normFloat[15] = 0.0;
+    this.device.queue.writeBuffer(this.normalParamsBuffer, 0, normData);
 
-    simFloat[12] = this.config.gravity[0];
-    simFloat[13] = this.config.gravity[1];
-    simFloat[14] = this.config.gravity[2];
-    simFloat[15] = 0.0;
-
-    this.device.queue.writeBuffer(this.simParamsBuffer, 0, simData);
-
-    // ColliderParams layout
-    const colData = new ArrayBuffer(48);
+    // 5. ColliderParams layout (xpbdCollisionShader: 32 bytes)
+    const colData = new ArrayBuffer(32);
     const colFloat = new Float32Array(colData);
-
+    const colUint = new Uint32Array(colData);
     const sc = this.config.sphereCollider;
-    colFloat[0] = sc.center[0];
-    colFloat[1] = sc.center[1];
-    colFloat[2] = sc.center[2];
-    colFloat[3] = sc.radius;
-
     const gc = this.config.groundCollider;
-    colFloat[4] = 0.0;
-    colFloat[5] = 1.0;
-    colFloat[6] = 0.0;
+    colUint[0] = this.topology.numParticles;
+    colFloat[1] = sc.friction;
+    colFloat[2] = sc.radius;
+    colUint[3] = 0;
+    colFloat[4] = sc.center[0];
+    colFloat[5] = sc.center[1];
+    colFloat[6] = sc.center[2];
     colFloat[7] = gc.height;
-
-    colFloat[8] = sc.friction;
-    colFloat[9] = gc.friction;
-    colFloat[10] = 0.0;
-    colFloat[11] = 0.0;
-
     this.device.queue.writeBuffer(this.colliderParamsBuffer, 0, colData);
   }
 
@@ -507,9 +598,21 @@ export class ClothSimulation {
       this.dihedralConstraintsBuffer.destroy();
       this.dihedralConstraintsBuffer = null;
     }
-    if (this.simParamsBuffer) {
-      this.simParamsBuffer.destroy();
-      this.simParamsBuffer = null;
+    if (this.predictParamsBuffer) {
+      this.predictParamsBuffer.destroy();
+      this.predictParamsBuffer = null;
+    }
+    if (this.distanceParamsBuffer) {
+      this.distanceParamsBuffer.destroy();
+      this.distanceParamsBuffer = null;
+    }
+    if (this.bendingParamsBuffer) {
+      this.bendingParamsBuffer.destroy();
+      this.bendingParamsBuffer = null;
+    }
+    if (this.normalParamsBuffer) {
+      this.normalParamsBuffer.destroy();
+      this.normalParamsBuffer = null;
     }
     if (this.colliderParamsBuffer) {
       this.colliderParamsBuffer.destroy();

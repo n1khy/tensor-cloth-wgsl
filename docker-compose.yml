@@ -1,6 +1,0 @@
-services:
-  tensor-cloth-wgsl:
-    build: .
-    container_name: tensor-cloth-wgsl-dev
-    volumes:
-      - .:/app

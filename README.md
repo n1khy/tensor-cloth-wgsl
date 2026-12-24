@@ -114,9 +114,9 @@ Licensed under the [Apache-2.0 License](LICENSE).
 
 ---
 
-### Live Paper & Demo
+### Why this exists (Research Notes)
 
-Read the full technical write-up on [Lunar Paradox Labs — High-Throughput Cloth Simulation](https://labs.lunarparadox.com/tensor-cloth-wgsl).
+Old spring-based cloth simulations explode the moment you crank up stiffness — pull one corner too hard and the fabric turns into jagged math soup. Extended Position-Based Dynamics (XPBD) flips the problem around: instead of fighting runaway forces, it nudges particles straight back to where the cloth length actually allows them to be. These notes explain the Lagrange multiplier update and bending constraints behind stable real-time cloth.
 
-- Studio: [lunarparadox.com](https://lunarparadox.com/)
-- Free browser tools: [products.lunarparadox.com](https://products.lunarparadox.com/)
+→ [Read the Cloth Simulation write-up on Lunar Paradox Labs](https://labs.lunarparadox.com/tensor-cloth-wgsl)  
+More write-ups: [labs.lunarparadox.com](https://labs.lunarparadox.com/) · Free browser tools: [products.lunarparadox.com](https://products.lunarparadox.com/)

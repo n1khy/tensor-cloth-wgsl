@@ -111,3 +111,12 @@ tensor-cloth-wgsl/
 ## License
 
 Licensed under the [Apache-2.0 License](LICENSE).
+
+---
+
+### Live Paper & Demo
+
+Read the full technical write-up on [Lunar Paradox Labs — High-Throughput Cloth Simulation](https://labs.lunarparadox.com/tensor-cloth-wgsl).
+
+- Studio: [lunarparadox.com](https://lunarparadox.com/)
+- Free browser tools: [products.lunarparadox.com](https://products.lunarparadox.com/)
